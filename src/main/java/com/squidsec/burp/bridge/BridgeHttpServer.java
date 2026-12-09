@@ -1,11 +1,12 @@
 package com.squidsec.burp.bridge;
 
 import burp.api.montoya.MontoyaApi;
+import burp.api.montoya.core.ByteArray;
+import burp.api.montoya.http.HttpService;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.proxy.ProxyHttpRequestResponse;
-import burp.api.montoya.sitemap.SiteMapFilter;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -98,16 +99,18 @@ public final class BridgeHttpServer {
                     }
                 } catch (Exception ignored) {
                 }
-                try {
-                    viewUrl = req.url();
-                } catch (Exception e) {
-                    viewUrl = "";
-                }
                 if (req.httpService() != null) {
                     viewHost = req.httpService().host();
                     viewPort = req.httpService().port();
                     viewHttps = req.httpService().secure();
                 }
+                String reported = "";
+                try {
+                    reported = req.url();
+                } catch (Exception ignored) {
+                }
+                viewUrl = AbsoluteProxyRequest.canonicalUrl(
+                        reported, viewHost, viewPort, viewHttps || viewPort == 443, viewPath);
             }
             if (resp != null) {
                 viewResponseRaw = MessageCodec.responseRaw(resp, true, bodyLimit);
@@ -727,7 +730,7 @@ public final class BridgeHttpServer {
             }
             if (items.size() >= limit) {
                 matched++;
-                break;
+                continue;
             }
             boolean inScope = isItemInScope(item);
             items.add(MessageCodec.historyItemToJson(item, i, includeBody, bodyLimit, inScope, format));
@@ -970,7 +973,15 @@ public final class BridgeHttpServer {
             result.put("status", (int) resp.statusCode());
         }
         try {
-            result.put("url", req.url());
+            burp.api.montoya.http.HttpService svc = req.httpService();
+            result.put(
+                    "url",
+                    AbsoluteProxyRequest.canonicalUrl(
+                            req.url(),
+                            svc == null ? null : svc.host(),
+                            svc == null ? -1 : svc.port(),
+                            svc != null && svc.secure(),
+                            req.path()));
         } catch (Exception ignored) {
         }
         writeJson(out, 200, result);
@@ -980,9 +991,7 @@ public final class BridgeHttpServer {
         HttpResponse resp = null;
         if (config.sendViaProxy()) {
             try {
-                HttpRequest viaProxy =
-                        AbsoluteProxyRequest.wrap(req, config.burpProxyHost(), config.burpProxyPort());
-                resp = api.http().sendRequest(viaProxy).response();
+                resp = sendViaLocalProxy(req);
             } catch (Exception e) {
                 api.logging()
                         .logToError(
@@ -991,7 +1000,7 @@ public final class BridgeHttpServer {
             }
         }
         if (resp == null) {
-            resp = api.http().sendRequest(req).response();
+            resp = api.http().sendRequest(withSecureService(req)).response();
         }
         try {
             api.siteMap().add(HttpRequestResponse.httpRequestResponse(req, resp));
@@ -999,6 +1008,60 @@ public final class BridgeHttpServer {
             api.logging().logToError("AI Bridge sitemap add failed: " + e.getMessage());
         }
         return resp;
+    }
+
+    private HttpResponse sendViaLocalProxy(HttpRequest req) throws IOException {
+        HttpService svc = req.httpService();
+        String host = svc == null ? null : svc.host();
+        int port = svc == null ? -1 : svc.port();
+        boolean secure = svc != null && svc.secure();
+        String path = "/";
+        try {
+            path = req.path();
+        } catch (Exception ignored) {
+        }
+        String reported = "";
+        try {
+            reported = req.url();
+        } catch (Exception ignored) {
+        }
+        String url = AbsoluteProxyRequest.canonicalUrl(reported, host, port, secure, path);
+        boolean https = url.startsWith("https://");
+        try {
+            java.net.URI u = java.net.URI.create(url);
+            if (u.getHost() != null) {
+                host = u.getHost();
+            }
+            port = u.getPort() > 0 ? u.getPort() : (https ? 443 : 80);
+        } catch (Exception ignored) {
+            if (port <= 0) {
+                port = https ? 443 : 80;
+            }
+        }
+        String raw = MessageCodec.requestRaw(req, true, Integer.MAX_VALUE);
+        byte[] bytes = ProxyTunnel.exchange(config.burpProxyHost(), config.burpProxyPort(), host, port, https, raw);
+        String text = new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+        if (ProxyTunnel.isProxyError(text)) {
+            bytes = ProxyTunnel.fetchDirect(host, port, https, raw);
+        }
+        return HttpResponse.httpResponse(ByteArray.byteArray(bytes));
+    }
+
+    private static HttpRequest withSecureService(HttpRequest req) {
+        try {
+            HttpService svc = req.httpService();
+            String host = svc == null ? null : svc.host();
+            int port = svc == null ? -1 : svc.port();
+            boolean secure = svc != null && svc.secure();
+            String url = AbsoluteProxyRequest.canonicalUrl(req.url(), host, port, secure, req.path());
+            if (url.startsWith("https://") && (svc == null || !svc.secure() || port == 443 && !secure)) {
+                java.net.URI u = java.net.URI.create(url);
+                HttpService fixed = HttpService.httpService(u.getHost(), u.getPort() > 0 ? u.getPort() : 443, true);
+                return HttpRequest.httpRequestFromUrl(url).withService(fixed);
+            }
+        } catch (Exception ignored) {
+        }
+        return req;
     }
 
     private void siteMap(Request ex, OutputStream out) throws IOException {
@@ -1010,10 +1073,19 @@ public final class BridgeHttpServer {
         }
 
         List<Object> items = Json.arr();
-        var source = (prefix == null || prefix.isBlank())
-                ? api.siteMap().requestResponses()
-                : api.siteMap().requestResponses(SiteMapFilter.prefixFilter(prefix));
-        source.stream()
+        api.siteMap().requestResponses().stream()
+                .filter(rr -> {
+                    if (prefix == null || prefix.isBlank()) {
+                        return true;
+                    }
+                    try {
+                        String url = rr.request().url();
+                        return url != null
+                                && url.toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT));
+                    } catch (Exception e) {
+                        return false;
+                    }
+                })
                 .limit(limit)
                 .forEach(rr -> {
                     Map<String, Object> m = Json.obj();
@@ -1068,7 +1140,14 @@ public final class BridgeHttpServer {
         endpoints.add(endpoint("POST", "/rewrite/rules/clear", "{}"));
         endpoints.add(endpoint("POST", "/repeater", "{raw|request, host?, port?, https?, tabName?}"));
         endpoints.add(endpoint("POST", "/intruder", "{raw|request, host?, port?, https?, tabName?}"));
-        endpoints.add(endpoint("POST", "/http/send", "Send request via Burp HTTP engine"));
+        endpoints.add(endpoint(
+                "POST",
+                "/http/send",
+                "Send request via Burp HTTP engine. Body: {raw|request, host, port, https} or {url, method, headers}"));
+        endpoints.add(endpoint(
+                "POST",
+                "/scope/from-program",
+                "Extract in-scope URLs from program JSON {json, apply}. Bare hosts accepted"));
         endpoints.add(endpoint("GET", "/sitemap?urlPrefix=&limit=", "Site map URLs"));
         endpoints.add(endpoint("GET", "/mcp/tools", "MCP tool discovery (no auth)"));
         endpoints.add(endpoint("POST", "/mcp", "MCP JSON-RPC: initialize, tools/list, tools/call, ping"));
@@ -1128,6 +1207,9 @@ public final class BridgeHttpServer {
         sb.append("Content-Type: ").append(contentType).append("\r\n");
         sb.append("Content-Length: ").append(bytes.length).append("\r\n");
         sb.append("Connection: close\r\n");
+        sb.append("Access-Control-Allow-Origin: *\r\n");
+        sb.append("Access-Control-Allow-Headers: Authorization, Content-Type, X-API-Key\r\n");
+        sb.append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
         sb.append("\r\n");
         String headerBlock = sb.toString();
         out.write(headerBlock.getBytes(StandardCharsets.US_ASCII));

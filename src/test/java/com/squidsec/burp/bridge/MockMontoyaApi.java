@@ -512,8 +512,24 @@ public final class MockMontoyaApi {
         });
         when(req.withService(any(HttpService.class))).thenAnswer(inv -> {
             HttpService ns = inv.getArgument(0);
-            return buildRequestMock(ns, method, url, path, body, raw);
+            String scheme = ns != null && ns.secure() ? "https" : "http";
+            int p = ns == null ? 443 : ns.port();
+            String h = ns == null ? "localhost" : ns.host();
+            boolean omit = (ns != null && ns.secure() && p == 443) || (ns != null && !ns.secure() && p == 80);
+            String nextUrl = scheme + "://" + h + (omit ? "" : ":" + p) + (path == null ? "/" : path);
+            return buildRequestMock(ns, method, nextUrl, path, body, raw);
         });
+        when(req.withMethod(anyString())).thenAnswer(inv ->
+                buildRequestMock(svc, inv.getArgument(0), url, path, body, raw));
+        when(req.withPath(anyString())).thenAnswer(inv ->
+                buildRequestMock(svc, method, url, inv.getArgument(0), body, raw));
+        when(req.withBody(anyString())).thenAnswer(inv ->
+                buildRequestMock(svc, method, url, path, inv.getArgument(0), raw));
+        when(req.withAddedHeader(anyString(), anyString())).thenReturn(req);
+        when(req.withUpdatedHeader(anyString(), anyString())).thenReturn(req);
+        when(req.hasHeader(anyString())).thenReturn(false);
+        ByteArray bodyBytes = fakeByteArray((body == null ? "" : body).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        when(req.body()).thenReturn(bodyBytes);
         when(req.contains(anyString(), anyBoolean())).thenAnswer(inv -> {
             String needle = inv.getArgument(0);
             boolean cs = inv.getArgument(1);

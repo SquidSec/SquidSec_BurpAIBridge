@@ -23,6 +23,27 @@ class MessageCodecTest {
     }
 
     @Test
+    void buildRequestFromUrlOnly() {
+        Map<String, Object> body = Json.obj();
+        body.put("url", "https://example.com/login");
+        HttpRequest req = MessageCodec.buildRequest(body);
+        assertEquals("GET", req.method());
+        assertTrue(req.url().startsWith("https://example.com"));
+        assertTrue(!req.url().contains(":443"));
+    }
+
+    @Test
+    void httpsFlagIsNotHttp443() {
+        Map<String, Object> body = Json.obj();
+        body.put("raw", "GET / HTTP/1.1\r\nHost: example.com:443\r\n\r\n");
+        body.put("https", true);
+        HttpRequest req = MessageCodec.buildRequest(body);
+        assertTrue(req.url().startsWith("https://example.com"));
+        assertTrue(!req.url().startsWith("http://"));
+        assertTrue(!req.url().contains(":443"));
+    }
+
+    @Test
     void buildRequestFromRawAndHost() {
         Map<String, Object> body = Json.obj();
         body.put("raw", "GET /x HTTP/1.1\r\nHost: t.example\r\n\r\n");
@@ -32,6 +53,14 @@ class MessageCodecTest {
         HttpRequest req = MessageCodec.buildRequest(body);
         assertEquals("GET", req.method());
         assertTrue(req.url().contains("t.example") || "/x".equals(req.path()) || req.path().contains("/x"));
+    }
+
+    @Test
+    void stripsExplicit443FromHost() {
+        String raw = MessageCodec.stripDefaultPortFromHost(
+                "GET / HTTP/1.1\r\nHost: example.com:443\r\n\r\n", true);
+        assertTrue(raw.contains("Host: example.com\r\n"));
+        assertTrue(!raw.contains(":443"));
     }
 
     @Test

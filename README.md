@@ -28,7 +28,7 @@ Built and maintained by **[SquidSec](https://squidoffense.com/)**.
 |--|--|
 | **Organization** | [SquidSec](https://squidoffense.com/) |
 | **Website** | [https://squidoffense.com/](https://squidoffense.com/) |
-| **Version** | **2.0.0** |
+| **Version** | **2.0.4** |
 | **License** | [Apache 2.0](LICENSE) |
 | **Build** | JDK 17+ |
 
@@ -58,13 +58,24 @@ SquidSec is a U.S. veteran-owned cybersecurity company. We build tools for autho
 - Collaborator payload + poll (Pro)
 - Engagement helpers: curl, finding draft, endpoint map, CSRF PoC, decode, program-JSON scope, evidence pack
 
+## What changed in 2.0.4
+
+- **HTTPS sends actually reach the target.** Burp reports a TLS service as `http://host:443`, so absolute-form proxy requests went out as cleartext on 443 and Burp failed with "Unknown host". URLs are now rebuilt from the `HttpService`, and `/http/send` with `sendViaProxy` opens a `CONNECT` tunnel, so the exchange is stored as real TLS history.
+- **`/http/send` accepts a URL.** Send `{"url": "https://example.com/login"}` with an optional `method`, or omit `raw` entirely and let the bridge build the request. Header and body handling on the raw path is now explicit.
+- **`Host: example.com:443` is normalized.** Burp treats an explicit default port in `Host` as cleartext HTTP, so the bridge strips `:443` and `:80`.
+- **Proxy history pagination returns full pages.** `offset` past the page no longer stops the scan early.
+- **Sitemap prefix matching is case-insensitive** and applied in the bridge, so more than the first page of a prefix matches.
+- **Program scope JSON accepts bare hosts and wildcards.** HackerOne-style `{"assets": ["example.com", "*.api.example.com"]}` and `{"identifiers": [...]}` both work.
+- **Dialogs are parented to the Burp suite frame**, so they cannot open behind the main window.
+- **Send to Organizer runs off the Swing EDT**, so a large request cannot freeze the UI.
+
 ## Build
 
 ```bash
 ./gradlew test jar
 ```
 
-Output: `build/libs/burp-ai-bridge-2.0.0.jar`
+Output: `build/libs/burp-ai-bridge-2.0.4.jar`
 
 ## Install in Burp
 

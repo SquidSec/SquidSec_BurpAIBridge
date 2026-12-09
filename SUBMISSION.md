@@ -11,7 +11,7 @@ PortSwigger review is a GitHub issue, not a JAR upload.
 
 **Extension URL:** https://github.com/SquidSec/SquidSec_BurpAIBridge
 
-**Version number:** 2.0.0
+**Version number:** 2.0.4
 
 **Compatible products:** Community (yes). DAST (no). Burp AI (no).
 
@@ -40,7 +40,7 @@ SquidSec AI Bridge is a local MCP and JSON HTTP API for Burp Suite. An LLM agent
 **Usage instructions:**
 
 1. Build with JDK 17: `./gradlew jar`
-2. Burp → Extensions → Add → Java → `build/libs/burp-ai-bridge-2.0.0.jar`
+2. Burp → Extensions → Add → Java → `build/libs/burp-ai-bridge-2.0.4.jar`
 3. Open the AI Bridge tab. Copy the token.
 4. Confirm `GET http://127.0.0.1:9877/health`
 5. Agent: `GET /mcp/tools` then authenticated `POST /mcp/call`

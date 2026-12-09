@@ -1,7 +1,6 @@
 package com.squidsec.burp.bridge;
 
 import burp.api.montoya.MontoyaApi;
-
 import burp.api.montoya.http.HttpService;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;

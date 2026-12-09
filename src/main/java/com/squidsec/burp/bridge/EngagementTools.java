@@ -211,20 +211,43 @@ public final class EngagementTools {
             for (Map.Entry<?, ?> e : map.entrySet()) {
                 String k = String.valueOf(e.getKey()).toLowerCase(Locale.ROOT);
                 Object v = e.getValue();
-                if (v instanceof String s
-                        && (k.contains("url")
-                                || k.contains("asset")
-                                || k.equals("identifier")
-                                || k.equals("endpoint")
-                                || k.equals("target"))) {
-                    String t = s.trim();
-                    if (t.startsWith("http") || t.startsWith("*.") || t.contains(".")) {
-                        urls.add(normalizeAsset(t));
-                    }
+                if (isAssetKey(k)) {
+                    collectAssetValues(v, urls);
                 }
                 collectUrls(v, urls);
             }
         }
+    }
+
+    private static boolean isAssetKey(String k) {
+        return k.contains("url")
+                || k.contains("asset")
+                || k.startsWith("identifier")
+                || k.equals("endpoint")
+                || k.equals("target");
+    }
+
+    /** Accepts program assets that may be bare hosts ("example.com"), as HackerOne-style JSON often uses. */
+    private static void collectAssetValues(Object v, Set<String> urls) {
+        if (v instanceof String s) {
+            String t = s.trim();
+            if (t.startsWith("http") || t.startsWith("*.") || looksLikeHost(t)) {
+                urls.add(normalizeAsset(t));
+            }
+            return;
+        }
+        if (v instanceof List<?> list) {
+            for (Object i : list) {
+                collectAssetValues(i, urls);
+            }
+        }
+    }
+
+    private static boolean looksLikeHost(String t) {
+        if (t.isEmpty() || t.contains(" ") || t.contains("@") || t.startsWith("/")) {
+            return false;
+        }
+        return t.contains(".");
     }
 
     static String normalizeAsset(String raw) {

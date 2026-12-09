@@ -22,8 +22,8 @@ class EngagementToolsMoreTest {
     void emptyAndWildcardAssets() {
         assertEquals("", EngagementTools.toCurl("", null, true));
         List<String> urls = EngagementTools.scopeUrlsFromProgramJson(
-                "{\"assets\":[\"example.com\",\"https://app.example/path\"]}");
-        assertTrue(urls.stream().anyMatch(u -> u.contains("example.com") || u.contains("app.example")));
+                "{\"identifiers\":[\"example.com\",\"https://app.example/path\"]}");
+        assertTrue(urls.stream().anyMatch(u -> u.contains("example.com")));
         assertEquals("https://x.test/", EngagementTools.normalizeAsset("x.test"));
         assertEquals("https://api.x/", EngagementTools.normalizeAsset("*.api.x"));
     }
